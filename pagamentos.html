@@ -1958,18 +1958,28 @@ function processRowsAutomatically(k, rows, sourceName){
   }
   doImport(k,cfg,sel,body);
 }
-function processAnjunRows(rows,sourceName){
-  const hi=rows.findIndex(r=>r.some(h=>norm(h)==='OPERADOR DE DESPACHO'));
-  if(hi<0){ toast('ANJUN: coluna operador de despacho não encontrada','err'); return; }
+// Os dois modelos usam o mesmo importador; somente o mapa de colunas varia.
+function detectAnjunLayout(rows){
+  const hi=rows.findIndex(r=>r.some(h=>['OPERADOR DE DESPACHO','NUMERO DO WAYBILL'].includes(norm(h))));
+  if(hi<0) return null;
   const h=rows[hi].map(norm);
   const col=(test)=>h.findIndex(test);
-  const sel={motorista:col(x=>x==='OPERADOR DE DESPACHO'),
-    pedido:col(x=>x==='NUMERO DO NEGOCIO'), cidade:col(x=>x==='CIDADE DESTINATARIA'),
-    data:col(x=>x.startsWith('FRETE DE ENTREGA LASTMILE') && x.includes('O TEMPO DE SERVICO')),
+  const pacotes=!h.includes('OPERADOR DE DESPACHO');
+  const sel={motorista:col(x=>x===(pacotes?'ENTREGADOR':'OPERADOR DE DESPACHO')),
+    pedido:col(x=>x===(pacotes?'NUMERO DO WAYBILL':'NUMERO DO NEGOCIO')),
+    cidade:col(x=>x===(pacotes?'CIDADE DO DESTINATARIO':'CIDADE DESTINATARIA')),
+    // Assinatura é a entrega efetiva; criação, previsão e rastreio não definem a quinzena.
+    data:col(x=>pacotes?x==='TEMPO DE ASSINATURA':x.startsWith('FRETE DE ENTREGA LASTMILE') && x.includes('O TEMPO DE SERVICO')),
     qtd:-1,carregamento:-1};
-  const status=col(x=>x==='STATUS DO PEDIDO');
+  const status=col(x=>x===(pacotes?'STATUS DO PACOTE':'STATUS DO PEDIDO'));
+  return {hi,sel,status};
+}
+function processAnjunRows(rows,sourceName){
+  const layout=detectAnjunLayout(rows);
+  if(!layout){ toast('ANJUN: formato não reconhecido. Use a exportação de dados de conta ou de pacotes.','err'); return; }
+  const {hi,sel,status}=layout;
   if([sel.motorista,sel.pedido,sel.cidade,sel.data,status].some(x=>x<0)){
-    toast('ANJUN: faltam colunas obrigatórias de pedido, motorista, cidade, status ou data Lastmile','err'); return;
+    toast('ANJUN: faltam colunas obrigatórias de pedido, motorista, cidade, status ou data de entrega','err'); return;
   }
   const body=rows.slice(hi+1).filter(r=>norm(r[status])==='PEDIDO ENTREGUE');
   if(!body.length){ toast('ANJUN: nenhum pedido entregue encontrado','err'); return; }
@@ -2091,6 +2101,10 @@ function pickSheet(wb, XLSX, k){
       const headers=(rows[hi]||[]).map(h=>(''+h).trim());
       const Hn=headers.map(norm);
       let score=0;
+      if(k==='anjun'){
+        const layout=detectAnjunLayout(rows);
+        if(layout && [layout.sel.motorista,layout.sel.pedido,layout.sel.cidade,layout.sel.data,layout.status].every(i=>i>-1)) score+=1000;
+      }
       presetTokens.forEach(t=>{ if(Hn.some(h=>h.includes(t))) score+=3; });
       need.forEach(key=>{ const hk=key==='nome'?'motorista':key; if(detectCol(headers,hk)>-1) score+=1; });
       score += Math.min(rows.length,500)/1000; // leve desempate por volume
