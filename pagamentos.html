@@ -175,6 +175,10 @@
 
     .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
     .toolbar .grow{flex:1;min-width:180px}
+    .fech-filtros{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr)) auto;gap:12px;align-items:end;margin-bottom:12px}
+    .fech-filtros select{width:100%}
+    @media(max-width:900px){.fech-filtros{grid-template-columns:repeat(2,minmax(0,1fr))}.fech-filtros>button{grid-column:1/-1}}
+    @media(max-width:480px){.fech-filtros{grid-template-columns:1fr}}
     .stat-pill{display:inline-flex;align-items:center;gap:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:7px 14px;font-weight:700;font-size:12px}
     .stat-pill b{color:var(--brand)}
 
@@ -198,6 +202,12 @@
     }
     @media (max-width:720px){
       .container,.topbar-inner{width:min(calc(100% - 20px), var(--container))}
+      .topbar{height:auto;min-height:var(--nav-h);padding:10px 0}
+      .topbar-inner{flex-wrap:wrap;gap:10px}
+      .nav-tabs{min-width:0}
+      .topbar-meta{width:100%;margin-left:0}
+      .stat-pill{max-width:100%;flex-wrap:wrap}
+      .driver-name{overflow-wrap:anywhere}
       .nav-btn{padding:0 12px;font-size:13px;white-space:nowrap}
       .brand-wordmark{height:20px}
       .brand-sub{font-size:10px}
@@ -241,7 +251,7 @@
           </div>
           <div class="chips">
             <button class="btn ghost sm" id="btnRecalc">↻ Recalcular</button>
-            <button class="btn secondary sm" id="btnExportFech">⬇︎ Exportar CSV</button>
+            <button class="btn secondary sm" id="btnExportFech">⬇︎ Exportar OXpay</button>
           </div>
         </div>
 
@@ -254,8 +264,18 @@
             </div>
             <p class="panel-note" id="excluirPeriodoInfo" style="margin:5px 0 0">Selecione uma quinzena ou um mês inteiro para habilitar a exclusão.</p>
           </div>
+        </div>
+        <div class="fech-filtros">
           <div>
-            <label class="lbl" style="margin-bottom:4px">Status</label>
+            <label class="lbl" for="fltCadastro">Cadastro</label>
+            <select class="fld sm" id="fltCadastro"><option value="">Todos</option><option value="sem">Sem cadastro</option><option value="com">Com cadastro</option></select>
+          </div>
+          <div>
+            <label class="lbl" for="fltCliente">Cliente</label>
+            <select class="fld sm" id="fltCliente"><option value="">Todos</option><option value="iMile">iMile</option><option value="J&T">J&amp;T</option><option value="ANJUN">Anjun</option></select>
+          </div>
+          <div>
+            <label class="lbl" for="fltStatus" style="margin-bottom:4px">Status</label>
             <select class="fld sm" id="fltStatus">
               <option value="">Todos</option>
               <option value="pago">Pagos</option>
@@ -264,7 +284,7 @@
             </select>
           </div>
           <div>
-            <label class="lbl" style="margin-bottom:4px;display:flex;align-items:center;gap:6px">
+            <label class="lbl" for="fltOxpay" style="margin-bottom:4px;display:flex;align-items:center;gap:6px">
               <img src="" id="oxFilterLogo" alt="Oxpay" width="15" height="14" style="border-radius:3px">Oxpay
             </label>
             <select class="fld sm" id="fltOxpay">
@@ -273,7 +293,9 @@
               <option value="sem">Sem Oxpay</option>
             </select>
           </div>
+          <button class="btn ghost sm" id="btnLimparFiltrosFech">Limpar filtros</button>
         </div>
+        <p class="panel-note" id="fechFilterInfo" aria-live="polite" style="margin:0 0 14px"></p>
 
         <div class="grid kpis-4" id="fechKpis" style="margin-bottom:18px"></div>
         <div id="fechRegioes" style="margin-bottom:18px"></div>
@@ -348,7 +370,6 @@
             <button class="btn primary sm" id="btnAddDriver">+ Novo motorista</button>
           </div>
         </div>
-        <div id="driverPendencias"></div>
         <div class="toolbar">
           <input class="fld sm grow" id="searchDriver" placeholder="🔎 Buscar por nome ou telefone..." />
           <select class="fld sm" id="fltCidade" title="Filtrar por cidade padrão"><option value="">Cidade padrão: todas</option></select>
@@ -561,10 +582,11 @@ const DEFAULT_STATE = {
   periodoSel:'',         // período selecionado: 'AAAA-MM-Q' (quinzena), 'M:AAAA-MM' (mês) ou '' (todos)
   filtroOrigem:'',       // filtro de origem nos fechamentos (clicar no resumo por região)
   filtroOxpay:'',        // '', 'com' (só quem tem OXpay) ou 'sem' (só quem não tem)
-  filtroStatus:''        // '', 'pago', 'pendente' ou 'sem'
+  filtroStatus:'',       // '', 'pago', 'pendente' ou 'sem'
+  filtroCadastro:'',     // '', 'com' ou 'sem'
+  filtroCliente:''       // '', 'iMile', 'J&T' ou 'ANJUN' (motoristas, sem ratear ajustes)
 };
 let S = load();
-migrarEstado();
 
 /* ---------- compactação do armazenamento (formato v2) ----------
    O gargalo é S.entregas/S.extravios: milhares de objetos repetindo os mesmos nomes de
@@ -739,8 +761,8 @@ function migrarEstado(){
   }
   if(mudou) save();
 }
-function save(){
-  fechSearchCache=null; driversSearchCache=null;
+function save(opcoes={}){
+  if(!opcoes.filtros){ fechSearchCache=null; driversSearchCache=null; }
   try{
     localStorage.setItem(LS_KEY, JSON.stringify(packState(S)));
     if(typeof renderStorageInfo==='function') renderStorageInfo();
@@ -1210,7 +1232,7 @@ function calcularFechamentos(){
         cidade: d? (d.cidade||'') : '',
         cnpj: d? (d.cnpj||'') : '',
         oxpay: d? !!d.oxpay : false,
-        cadastrado: !!d,
+        cadastrado: !!d, clientes:[],
         jt:0, imile:0, anjun:0, dias:{},
         regioes:{}, origem:'', origemPct:0,
         valorBrutoCalc:0,
@@ -1243,6 +1265,7 @@ function calcularFechamentos(){
     const o = getDriver(e.motorista);
     const qtd = parseNum(e.qtd)||0;
     const emp = e.empresa==='ANJUN'?'ANJUN':(/imile/i.test(e.empresa)?'iMile':'J&T');
+    if(!o.clientes.includes(emp)) o.clientes.push(emp);
     if(emp==='ANJUN') o.anjun+=qtd; else if(emp==='iMile') o.imile+=qtd; else o.jt+=qtd;
     const tEsp = tarifaEntrega(e, o);   // {tarifa, especial, bloqueada, adicional}
     const adPer = tEsp.especial ? (tEsp.adicional||0) : 0;   // adicional por entrega (só quando aplicável)
@@ -1271,6 +1294,7 @@ function calcularFechamentos(){
     if(S.periodoSel && !periodoMatch(x.periodo||'', S.periodoSel)) return;
     const o = getDriver(x.motorista);
     const emp = x.empresa==='ANJUN'?'ANJUN':(/imile/i.test(x.empresa)?'iMile':'J&T');
+    if(!o.clientes.includes(emp)) o.clientes.push(emp);
     const multa = emp==='ANJUN'?parseNum(S.config.multaAnjun)||0:emp==='iMile'? parseNum(S.config.multaImile) : parseNum(S.config.multaJT);
     const val = (x.valor!=null && x.valor!=='') ? parseNum(x.valor) : multa;
     o.extravios.push({pedido:x.pedido||'—', empresa:emp, valor:val, data:x.data||''});
@@ -1316,35 +1340,56 @@ function calcularFechamentos(){
 /* =========================================================================
    RENDER · FECHAMENTOS
    ========================================================================= */
+function sincronizaFiltrosFech(){
+  if(S.filtroOxpay===true) S.filtroOxpay='com';
+  const campos={filtroOxpay:['fltOxpay',['','com','sem']],filtroStatus:['fltStatus',['','pago','pendente','sem']],
+    filtroCadastro:['fltCadastro',['','com','sem']],filtroCliente:['fltCliente',['','iMile','J&T','ANJUN']]};
+  Object.entries(campos).forEach(([key,[id,validos]])=>{
+    if(!validos.includes(S[key])) S[key]='';
+    const input=$('#'+id); if(input) input.value=S[key];
+  });
+}
+// Filtra pessoas, mantendo o fechamento inteiro e seus ajustes por período.
+function filtrarFechamentos(data){
+  const q=norm($('#searchFech').value).replace(/ /g,'');
+  return data.filter(d=>{
+    if(S.filtroOrigem && d.origem!==S.filtroOrigem) return false;
+    if(S.filtroOxpay==='com' && !d.oxpay || S.filtroOxpay==='sem' && d.oxpay) return false;
+    if(S.filtroCadastro==='com' && !d.cadastrado || S.filtroCadastro==='sem' && d.cadastrado) return false;
+    if(S.filtroCliente && !(d.clientes||[]).includes(S.filtroCliente)) return false;
+    if(S.filtroStatus==='sem' ? !!d.status : S.filtroStatus && d.status!==S.filtroStatus) return false;
+    return !q || norm(d.nome).replace(/ /g,'').includes(q);
+  });
+}
+function limparFiltrosFech(){
+  S.filtroOxpay=''; S.filtroStatus=''; S.filtroOrigem=''; S.filtroCadastro=''; S.filtroCliente='';
+  $('#searchFech').value=''; save({filtros:true}); renderFech({searchOnly:true});
+}
 function renderFech(opcoes={}){
+  sincronizaFiltrosFech();
   const reutilizar=opcoes.searchOnly && fechSearchCache && fechSearchCache.periodo===(S.periodoSel||'');
   const data=reutilizar?fechSearchCache.data:computeFechamentos();
   fechSearchCache={periodo:S.periodoSel||'',data};
-  const q = norm($('#searchFech').value);
   // valida o filtro de origem (se a origem sumiu, limpa)
   const origensPresentes = new Set(data.map(d=>d.origem).filter(Boolean));
   if(S.filtroOrigem && !origensPresentes.has(S.filtroOrigem)) S.filtroOrigem='';
-  let view = data;
-  if(S.filtroOrigem) view = view.filter(d=> d.origem===S.filtroOrigem);
-  if(S.filtroOxpay==='com') view = view.filter(d=> d.oxpay);
-  else if(S.filtroOxpay==='sem') view = view.filter(d=> !d.oxpay);
-  if(S.filtroStatus==='sem') view = view.filter(d=> !d.status);
-  else if(S.filtroStatus) view = view.filter(d=> d.status===S.filtroStatus);
-  if(q) view = view.filter(d=> norm(d.nome).includes(q));
+  const view=filtrarFechamentos(data);
+  $('#fechFilterInfo').textContent=`Exibindo ${view.length} de ${data.length} motorista(s) no período. Inclui quem tem somente extravios.`
+    +(S.filtroCliente?' O cliente seleciona motoristas com entregas ou extravios desse cliente; cada cartão mantém os valores de todos os clientes.':'');
 
   // KPIs
-  const totMot = data.length;
-  const totJT = data.reduce((s,d)=>s+d.jt,0);
-  const totIM = data.reduce((s,d)=>s+d.imile,0);
-  const totAN = data.reduce((s,d)=>s+(d.anjun||0),0);
+  const totMot = view.length;
+  const totJT = view.reduce((s,d)=>s+d.jt,0);
+  const totIM = view.reduce((s,d)=>s+d.imile,0);
+  const totAN = view.reduce((s,d)=>s+(d.anjun||0),0);
   const totEnt = totJT + totIM + totAN;
-  const totPag = data.reduce((s,d)=>s+d.liquido,0);
-  const totExt = data.reduce((s,d)=>s+d.extravioValorCalc,0);
+  const totPag = view.reduce((s,d)=>s+d.liquido,0);
+  const totExt = view.reduce((s,d)=>s+d.extravioValorCalc,0);
   $('#fechKpis').innerHTML = [
-    kpi('Motoristas','👥',totMot, (data.filter(d=>!d.cadastrado).length)+' sem cadastro', 'var(--brand)','var(--brand-soft)'),
+    kpi('Motoristas','👥',totMot, (view.filter(d=>!d.cadastrado).length)+' sem cadastro', 'var(--brand)','var(--brand-soft)'),
     kpi('Entregas','📦',totEnt.toLocaleString('pt-BR'),`J&amp;T ${totJT.toLocaleString('pt-BR')} · iMile ${totIM.toLocaleString('pt-BR')} · ANJUN ${totAN.toLocaleString('pt-BR')}`,'var(--blue)','var(--blue-soft)'),
     kpi('Total a pagar','💸',fmtBRL(totPag),'líquido após descontos','var(--green)','var(--green-soft)','sm'),
-    kpi('Extravios','⚠️',fmtBRL(totExt), data.reduce((s,d)=>s+d.extravios.length,0)+' pedidos','var(--red)','var(--red-soft)','sm')
+    kpi('Extravios','⚠️',fmtBRL(totExt), view.reduce((s,d)=>s+d.extravios.length,0)+' pedidos','var(--red)','var(--red-soft)','sm')
   ].join('');
 
   // resumo por região (motoristas e entregas por origem) — clicável para filtrar
@@ -1360,32 +1405,26 @@ function renderFech(opcoes={}){
       }).join('');
       const limpar = S.filtroOrigem ? `<button class="badge neutral reg-filtro" data-origem="" style="font-size:13px;cursor:pointer">✕ limpar filtro</button>` : '';
       regBox.innerHTML = `<div class="panel" style="padding:14px 16px">
-        <div style="font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--text-faint);text-transform:uppercase;margin-bottom:10px">Motoristas por origem (clique para filtrar)</div>
+        <div style="font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--text-faint);text-transform:uppercase;margin-bottom:10px">Motoristas por origem no período (clique para filtrar)</div>
         <div class="chips">${chips} ${limpar}</div>
       </div>`;
       $$('.reg-filtro',regBox).forEach(b=> b.addEventListener('click',()=>{
         S.filtroOrigem = b.dataset.origem || '';
-        save(); renderFech();
+        save({filtros:true}); renderFech({searchOnly:true});
       }));
     } else regBox.innerHTML='';
   } else regBox.innerHTML='';
   const host = $('#fechList');
   if(!data.length){
-    host.innerHTML = emptyBox('📥','Nenhum dado importado ainda','Vá em <b>Importar</b> e suba os relatórios da J&T, da iMile e da ANJUN.');
+    host.innerHTML = emptyBox('📥','Nenhuma movimentação neste período','Confira o período selecionado ou importe os relatórios da J&T, da iMile e da ANJUN. Criar um cadastro não gera movimentações.');
     return;
   }
   if(!view.length){
-    host.innerHTML=emptyBox('🔎','Nenhum motorista com os filtros atuais',`Há ${data.length} motorista(s) neste período. O filtro Oxpay está em <b>${S.filtroOxpay==='com'?'Com Oxpay':S.filtroOxpay==='sem'?'Sem Oxpay':'Todos'}</b>. ${data.filter(d=>!d.cadastrado).length} ainda sem cadastro vinculado.<br><button class="btn secondary sm" id="limparFiltrosFech">Mostrar todos</button> <button class="btn primary sm" id="resolverCadastros">Identificar motoristas</button>`);
-    $('#limparFiltrosFech').onclick=()=>{ S.filtroOxpay=''; S.filtroStatus=''; S.filtroOrigem=''; $('#fltOxpay').value=''; $('#fltStatus').value=''; $('#searchFech').value=''; save(); renderFech(); };
-    $('#resolverCadastros').onclick=()=>showPage('motoristas');
+    host.innerHTML=emptyBox('🔎','Nenhum motorista com os filtros atuais',`Há ${data.length} motorista(s) neste período. Limpe os filtros para ver todos, inclusive sem cadastro e com somente extravios.<br><button class="btn secondary sm" id="limparFiltrosFech">Mostrar todos</button>`);
+    $('#limparFiltrosFech').onclick=limparFiltrosFech;
     return;
   }
   host.innerHTML = '';
-  const pendentes=data.filter(d=>!d.cadastrado).length;
-  if(pendentes){
-    const aviso=el(`<div class="panel" style="margin-bottom:12px"><b>${pendentes} motorista(s) sem cadastro vinculado.</b> Vincule o nome do relatório para usar telefone, tarifa e Oxpay do cadastro correto. <button class="btn primary sm" data-identificar>Identificar motoristas</button></div>`);
-    $('[data-identificar]',aviso).onclick=()=>showPage('motoristas'); host.appendChild(aviso);
-  }
   view.forEach(d=> host.appendChild(driverCard(d)));
 }
 
@@ -1439,14 +1478,14 @@ function driverCard(d){
     const tarCell = x.tarifaMista ? '<span class="badge neutral" style="font-size:10px" title="Mais de uma tarifa neste dia">várias</span>'
       : `${fmtBRL(x.tarifa||0)} <span class="badge ${regraCor}" style="font-size:9px" title="Regra aplicada nesta entrega">${regraLbl}</span>`;
     return `<tr><td>${esc(dia)}${tag}</td><td>${x.jt||0}</td><td>${x.imile||0}</td><td>${x.anjun||0}</td><td>${(x.jt||0)+(x.imile||0)+(x.anjun||0)}</td><td>${esc(x.cidade||'—')}</td><td>${tarCell}</td><td style="text-align:right">${fmtBRL((x.valor||0)+(x.bonus||0))}</td></tr>`;
-  }).join('') || `<tr><td colspan="7" style="color:var(--text-faint)">Sem detalhamento por dia</td></tr>`;
+  }).join('') || `<tr><td colspan="8" style="color:var(--text-faint)">Sem detalhamento por dia</td></tr>`;
 
   const neg = d.liquido < 0;
   card.innerHTML = `
     <div class="driver-head">
       <div>
         <div class="driver-name">${esc(d.nome)} ${d.oxpay?`<img src="${OXPAY_LOGO}" class="oxpay-badge" title="Recebe via OXpay" alt="OXpay">`:''} ${d.cadastrado?'':'<span class="badge yellow" title="Não está no cadastro">sem cadastro</span>'} ${d.status==='pago'?'<span class="badge status-pago">✓ PAGO</span>':(d.status==='pendente'?'<span class="badge status-pendente">● PENDENTE</span>':'<span class="badge neutral">SEM STATUS</span>')}</div>
-        <div class="driver-phone">📱 ${d.telefone? esc(d.telefone) : '<span style="color:var(--red)">sem telefone</span>'}
+        <div class="driver-phone">📱 ${d.telefone? esc(d.telefone) : `<span style="color:var(--red)">${d.cadastrado?'sem telefone':'sem cadastro / sem telefone'}</span>`}
           <button class="btn ghost sm" data-act="editphone" style="min-height:26px;padding:0 9px">editar</button></div>
       </div>
       <div class="chips">
@@ -1477,7 +1516,7 @@ function driverCard(d){
     <details class="daybox">
       <summary><span>📅 Entregas por dia</span><span class="badge neutral">${Object.keys(d.dias).length} dia(s)</span></summary>
       <div class="table-wrap" style="border:none;border-radius:0;max-height:280px">
-        <table><thead><tr><th>Data</th><th>J&T</th><th>iMile</th><th style="padding:8px;border-bottom:1px solid #E8E8EC">ANJUN</th><th>ANJUN</th><th>Total</th><th>Cidade</th><th>Tarifa</th><th style="text-align:right">Valor</th></tr></thead>
+        <table><thead><tr><th>Data</th><th>J&T</th><th>iMile</th><th>ANJUN</th><th>Total</th><th>Cidade</th><th>Tarifa</th><th style="text-align:right">Valor</th></tr></thead>
         <tbody>${dayRows}</tbody></table>
       </div>
     </details>
@@ -1599,7 +1638,7 @@ function sendWhats(d){
 function editPhone(d){
   const dr=findDriver(d.nome);
   modal(`<h3>Telefone — ${esc(d.nome)}</h3>
-    <p class="mh">${dr?'Atualiza o cadastro do motorista.':'O motorista não está cadastrado. Será criado um cadastro com este telefone.'}</p>
+    <p class="mh">${dr?'Atualiza o cadastro do motorista.':'Será criado um cadastro com este telefone. Complete os dados na aba Motoristas. Se ele já existe com outro nome, vincule a variação no cadastro existente.'}</p>
     <label class="lbl">Telefone / WhatsApp</label>
     <input class="fld" id="mPhone" value="${esc(d.telefone||'')}" placeholder="(11) 9 9999-9999">
     <div class="modal-actions">
@@ -1609,7 +1648,12 @@ function editPhone(d){
   $('#mSave').onclick=()=>{
     const v=$('#mPhone').value.trim();
     if(dr){ dr.telefone=v; }
-    else { S.drivers.push({id:uid(),nome:d.nome,telefone:v,cidade:'',tarifa:null,aliases:[]}); }
+    else {
+      if(!v){ toast('Informe o telefone para criar o cadastro.','err'); return; }
+      const erro=vincularNomeRelatorio(d.nome,'',d.nome);
+      if(erro){ toast(erro,'err'); return; }
+      findDriver(d.nome).telefone=v;
+    }
     save(); closeModal(); renderFech(); renderDrivers(); toast('Telefone salvo','ok');
   };
 }
@@ -2757,20 +2801,57 @@ function nomePoolAll(){
   S.drivers.forEach(d=>{ add(d.nome); (d.aliases||[]).forEach(add); });
   return Array.from(set.values()).sort();
 }
-// se existir outro cadastro com este nome/apelido, funde nele e remove o duplicado
-function mergeDriverInto(target, name){
-  const k=normName(name);
-  const other=S.drivers.find(x=> x.id!==target.id && (normName(x.nome)===k || (x.aliases||[]).some(a=>normName(a)===k)) );
-  if(!other) return false;
+// Planeja antes de alterar cadastros: ajustes/status nunca podem ser sobrescritos.
+function planejarIdentidades(nomes,destino,ids=[]){
+  const compactos=new Set(nomes.map(n=>normName(n).replace(/ /g,'')));
+  const sufixos=new Set(nomes.map(n=>'nm:'+normName(n)));
+  [...S.entregas,...S.extravios].forEach(e=>{
+    if(compactos.has(normName(e.motorista).replace(/ /g,''))) sufixos.add('nm:'+normName(e.motorista));
+  });
+  ids.forEach(id=>sufixos.add('drv:'+id)); sufixos.delete(destino);
+  const migracoes=[],reservados=new Set();
+  for(const campo of ['ajustes','statusPag']) for(const key of Object.keys(S[campo]||{})){
+    const partes=key.split('\u0001'); if(!sufixos.has(partes[1])) continue;
+    const target=partes[0]+'\u0001'+destino, reserva=campo+'\u0001'+target;
+    if(Object.prototype.hasOwnProperty.call(S[campo],target)||reservados.has(reserva))
+      return {erro:'Há ajustes ou status em mais de um fechamento deste período. Revise esses lançamentos antes de vincular para evitar perder informações.'};
+    reservados.add(reserva);migracoes.push({campo,key,target});
+  }
+  return {migracoes};
+}
+function aplicarIdentidades(plano){
+  plano.migracoes.forEach(m=>{S[m.campo][m.target]=S[m.campo][m.key];delete S[m.campo][m.key];});
+}
+function renomearMotorista(d,novoNome){
+  const novo=nomeFmt(novoNome);if(!novo) return 'Informe o nome do motorista.';
+  const compacto=normName(novo).replace(/ /g,'');
+  if(S.drivers.some(x=>x.id!==d.id && [x.nome,...(x.aliases||[])].some(n=>normName(n).replace(/ /g,'')===compacto)))
+    return 'Já existe um cadastro com esse nome. Use o vínculo manual de variações.';
+  const plano=planejarIdentidades([novo,d.nome,...(d.aliases||[])],'drv:'+d.id);
+  if(plano.erro) return plano.erro;
+  const anterior=d.nome;d.nome=novo;
+  if(normName(anterior)!==normName(novo)) d.aliases=[...new Set([...(d.aliases||[]),anterior])];
+  aplicarIdentidades(plano);return '';
+}
+function vincularVariacaoMotorista(target,name){
+  const compact=normName(name).replace(/ /g,'');
+  const outros=S.drivers.filter(x=>x.id!==target.id && [x.nome,...(x.aliases||[])].some(n=>normName(n).replace(/ /g,'')===compact));
+  if(outros.length>1) return 'Há mais de um cadastro com esse nome. Revise os cadastros antes de vincular.';
+  const other=outros[0];
+  const nomes=[name,...(other?[other.nome,...(other.aliases||[])]:[])];
+  const plano=planejarIdentidades(nomes,'drv:'+target.id,other?[other.id]:[]);
+  if(plano.erro) return plano.erro;
   const set=new Set(target.aliases||[]);
-  if(normName(other.nome)!==normName(target.nome)) set.add(other.nome);
-  (other.aliases||[]).forEach(a=>{ if(normName(a)!==normName(target.nome)) set.add(a); });
+  nomes.forEach(n=>{if(normName(n)!==normName(target.nome)) set.add(n);});
   target.aliases=Array.from(set);
-  if(!target.telefone && other.telefone) target.telefone=other.telefone;
-  if(!target.cidade && other.cidade) target.cidade=other.cidade;
-  if((target.tarifa==null||target.tarifa==='') && other.tarifa!=null && other.tarifa!=='') target.tarifa=other.tarifa;
-  S.drivers=S.drivers.filter(x=>x.id!==other.id);
-  return true;
+  if(other){
+    if(!target.telefone && other.telefone) target.telefone=other.telefone;
+    if(!target.cidade && other.cidade) target.cidade=other.cidade;
+    if(!target.cnpj && other.cnpj) target.cnpj=other.cnpj;
+    if((target.tarifa==null||target.tarifa==='') && other.tarifa!=null && other.tarifa!=='') target.tarifa=other.tarifa;
+    S.drivers=S.drivers.filter(x=>x.id!==other.id);
+  }
+  aplicarIdentidades(plano); return '';
 }
 // editor de variações com autocomplete a partir do banco de nomes
 function openVincular(id){
@@ -2805,12 +2886,11 @@ function openVincular(id){
     box.innerHTML=pool.map(n=>`<div class="vinc-opt" data-n="${esc(n)}" style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--border)">${esc(n)}</div>`).join('');
     $$('.vinc-opt',box).forEach(o=>o.addEventListener('click',()=>{
       const nome=o.dataset.n;
-      if(!d.aliases.some(a=>normName(a)===normName(nome))) d.aliases.push(nome);
-      mergeDriverInto(d, nome);
+      const erro=vincularVariacaoMotorista(d,nome);if(erro){toast(erro,'err');return;}
       save(); $('#vincBusca').value=''; drawChips(); drawSug(); renderFech();
     }));
   }
-  $('#vincNome').addEventListener('change',e=>{ const anterior=d.nome; d.nome=nomeFmt(e.target.value); if(normName(anterior)!==normName(d.nome)) d.aliases=[...new Set([...(d.aliases||[]),anterior])]; save(); renderFech(); });
+  $('#vincNome').addEventListener('change',e=>{ const erro=renomearMotorista(d,e.target.value);if(erro){e.target.value=d.nome;toast(erro,'err');return;}save();renderFech(); });
   $('#vincBusca').addEventListener('input',drawSug);
   $('#vincOk').addEventListener('click',()=>{ closeModal(); renderDrivers(); renderFech(); });
   drawChips(); drawSug();
@@ -2833,19 +2913,6 @@ function listarMotoristasSemVinculo(){
   S.extravios.forEach(e=>add(e.motorista,e.empresa,e.cidade,0));
   return [...nomes.values()].sort((a,b)=>b.qtd-a.qtd || a.nome.localeCompare(b.nome));
 }
-function renderPendenciasMotoristas(){
-  const box=$('#driverPendencias'); if(!box) return;
-  const itens=motoristasSemVinculo();
-  if(!itens.length){ box.innerHTML=''; return; }
-  box.innerHTML=`<div class="panel" style="margin-bottom:16px"><h3>Identificar nomes dos relatórios (${itens.length})</h3><p class="panel-note">Estes nomes ainda não estão associados a um cadastro. Escolha o motorista correto ou crie um cadastro com o nome completo. As sugestões precisam de conferência. A lista inclui todos os períodos.</p><input class="fld sm" id="buscarPendente" placeholder="Buscar nome do relatório ou cidade"><div id="listaPendentes" style="max-height:360px;overflow:auto;margin-top:12px"></div></div>`;
-  const draw=()=>{
-    const q=norm($('#buscarPendente').value).replace(/ /g,'');
-    const list=itens.filter(i=>norm(i.nome+' '+[...i.cidades].join(' ')).replace(/ /g,'').includes(q));
-    $('#listaPendentes').innerHTML=list.map(i=>`<div style="padding:12px 0;border-bottom:1px solid var(--border)"><b>${esc(i.nome)}</b><div class="panel-note">${esc([...i.empresas].join(' / '))} · ${i.qtd} entregas · ${esc([...i.cidades].join(' / '))}</div><button class="btn primary sm" data-associar="${esc(i.nome)}">Identificar / vincular</button></div>`).join('') || '<p>Nenhum nome com essa busca.</p>';
-    $$('[data-associar]',box).forEach(b=>b.onclick=()=>openIdentificarMotorista(b.dataset.associar));
-  };
-  $('#buscarPendente').oninput=draw; draw();
-}
 function vincularNomeRelatorio(nome,id,novoNome){
   const item=motoristasSemVinculo().find(i=>normName(i.nome)===normName(nome));
   if(!item) return 'Este nome já foi vinculado. Atualize a lista.';
@@ -2853,47 +2920,20 @@ function vincularNomeRelatorio(nome,id,novoNome){
   const criar=!id;
   if(criar){
     if(!novoNome || !novoNome.trim()) return 'Preencha o nome completo do motorista.';
-    if(findDriver(novoNome)) return 'Já existe um cadastro com esse nome. Selecione o cadastro existente.';
+    const compacto=normName(novoNome).replace(/ /g,'');
+    if(S.drivers.some(d=>[d.nome,...(d.aliases||[])].some(n=>normName(n).replace(/ /g,'')===compacto))) return 'Já existe um cadastro com esse nome. Selecione o cadastro existente.';
     alvo={id:uid(),nome:nomeFmt(novoNome),telefone:'',cidade:'',tarifa:null,cnpj:'',oxpay:false,aliases:[]};
   }
   if(!alvo) return 'Selecione um motorista cadastrado.';
-  const sufixos=new Set(item.variacoes.map(n=>'nm:'+normName(n)));
-  const destino='drv:'+alvo.id, migracoes=[];
-  // Não oculta ajustes/status já registrados ao trocar a identidade do fechamento.
-  for(const campo of ['ajustes','statusPag']) for(const key of Object.keys(S[campo]||{})){
-    const partes=key.split('\u0001'); if(!sufixos.has(partes[1])) continue;
-    const target=partes[0]+'\u0001'+destino;
-    if(Object.prototype.hasOwnProperty.call(S[campo],target)) return 'Há ajustes ou status nos dois fechamentos deste período. Revise esses lançamentos antes de vincular para evitar perder informações.';
-    migracoes.push({campo,key,target});
-  }
+  const plano=planejarIdentidades(item.variacoes,'drv:'+alvo.id);
+  if(plano.erro) return plano.erro;
   if(criar) S.drivers.push(alvo);
   alvo.aliases=[...new Set([...(alvo.aliases||[]),...item.variacoes.filter(n=>normName(n)!==normName(alvo.nome))])];
-  migracoes.forEach(m=>{S[m.campo][m.target]=S[m.campo][m.key];delete S[m.campo][m.key];});
+  aplicarIdentidades(plano);
   save(); return '';
 }
-function openIdentificarMotorista(nome){
-  const item=motoristasSemVinculo().find(i=>normName(i.nome)===normName(nome)); if(!item) return;
-  modal(`<h3>Identificar motorista</h3><p class="mh">Nome no relatório: <b>${esc(item.nome)}</b><br>${esc([...item.empresas].join(' / '))} · ${item.qtd} entregas · ${esc([...item.cidades].join(' / '))}</p><label class="lbl">Buscar cadastro por nome, telefone ou CNPJ</label><input class="fld" id="identBusca" placeholder="Digite uma parte do nome completo"><label class="lbl">Selecione o motorista correto (sugestões primeiro)</label><select class="fld" id="identAlvo" size="6" style="height:180px"></select><p class="panel-note" id="identInfo">O cadastro escolhido mantém sua tarifa, telefone, CNPJ e Oxpay. O nome do relatório vira uma variação vinculada, inclusive nas próximas importações.</p><button class="btn primary" id="identVincular">Vincular ao cadastro escolhido</button><hr style="margin:20px 0;border:0;border-top:1px solid var(--border)"><label class="lbl">Se ainda não existe cadastro, informe o nome completo</label><input class="fld" id="identNovoNome" value="${esc(nomeFmt(nome))}"><div class="modal-actions"><button class="btn ghost" id="identCancelar">Cancelar</button><button class="btn secondary" id="identCriar">Criar cadastro e vincular</button></div>`);
-  const ranked=S.drivers.map(d=>({d,score:Math.max(...[d.nome,...(d.aliases||[])].map(n=>nomeSimilar(normName(nome),normName(n))))})).sort((a,b)=>b.score-a.score || a.d.nome.localeCompare(b.d.nome));
-  const draw=()=>{
-    const q=norm($('#identBusca').value).replace(/ /g,'');
-    const list=ranked.filter(({d})=>norm([d.nome,...(d.aliases||[]),d.telefone,d.cnpj].join(' ')).replace(/ /g,'').includes(q));
-    $('#identAlvo').innerHTML='<option value="" selected>— escolha e confira o motorista —</option>'+list.map(({d,score})=>`<option value="${esc(d.id)}">${esc(d.nome)}${score>=0.85?' · nome semelhante':''} · ${esc(d.telefone||'sem telefone')} · ${esc(d.cidade||'sem cidade')} · ${d.oxpay?'Com Oxpay':'Sem Oxpay'}</option>`).join('');
-  };
-  const concluir=(id,novo)=>{
-    const erro=vincularNomeRelatorio(nome,id,novo); if(erro){toast(erro,'err');return;}
-    closeModal();renderDrivers();renderFech();toast('Motorista vinculado. Confira os valores recalculados com a tarifa do cadastro.','ok');
-  };
-  $('#identBusca').oninput=draw;
-  $('#identVincular').onclick=()=>{const id=$('#identAlvo').value;if(!id){toast('Escolha o motorista correto na lista','err');return;}concluir(id);};
-  $('#identCriar').onclick=()=>concluir('', $('#identNovoNome').value);
-  $('#identCancelar').onclick=closeModal;
-  draw();
-}
-
 function renderDrivers(opcoes={}){
   const reutilizar=opcoes.searchOnly && driversSearchCache && driversSearchCache.periodo===(S.periodoSel||'');
-  if(!reutilizar) renderPendenciasMotoristas();
   const q=norm($('#searchDriver').value);
   const qd=q.replace(/\D/g,'');
   $('#driverCount').textContent=S.drivers.length;
@@ -2956,7 +2996,7 @@ function renderDrivers(opcoes={}){
     $$('[data-k]',tr).forEach(inp=> inp.addEventListener('change',()=>{
       const key=inp.dataset.k;
       if(key==='tarifa') d.tarifa = inp.value.trim()===''?null:parseNum(inp.value);
-      else if(key==='nome'){ const anterior=d.nome; d.nome=nomeFmt(inp.value); if(normName(anterior)!==normName(d.nome)) d.aliases=[...new Set([...(d.aliases||[]),anterior])]; }
+      else if(key==='nome'){ const erro=renomearMotorista(d,inp.value);if(erro){inp.value=d.nome;toast(erro,'err');return;} }
       else if(key==='oxpay') d.oxpay=inp.checked;
       else if(key==='cnpj') d.cnpj=inp.value.trim();
       else d[key]=inp.value.trim();
@@ -3164,14 +3204,13 @@ function zipStore(files){
    EXPORT · formato OXpay (mesmo modelo/formatação da planilha interna)
    Gera o .xlsx localmente (sem internet), injetando os dados no modelo embutido
    e preservando larguras de coluna, cabeçalho e bordas. Traz TODOS os motoristas
-   do período; se o filtro "Oxpay" (com/sem) estiver ativo, restringe a exportação.
+   do período e respeita os mesmos filtros e a busca da tela de fechamentos.
    ========================================================================= */
 function exportFech(){
   const data=computeFechamentos();
   if(!data.length){ toast('Nada para exportar','err'); return; }
-  let view = data;
-  if(S.filtroOxpay==='com') view = data.filter(d=>d.oxpay);
-  else if(S.filtroOxpay==='sem') view = data.filter(d=>!d.oxpay);
+  sincronizaFiltrosFech();
+  const view=filtrarFechamentos(data);
   if(!view.length){ toast('Nada para exportar com o filtro atual','err'); return; }
   const semCnpj = view.filter(d=>!(d.cnpj&&(''+d.cnpj).trim())).length;
   const aviso = semCnpj? ` · ${semCnpj} sem CNPJ (preencha no cadastro)`:'';
@@ -3348,14 +3387,18 @@ function bind(){
     if(S.filtroOxpay===true) S.filtroOxpay='com';        // compatibilidade com versão anterior
     else if(!S.filtroOxpay) S.filtroOxpay='';
     oxSel.value=S.filtroOxpay||'';
-    oxSel.addEventListener('change',e=>{ S.filtroOxpay=e.target.value; save(); renderFech(); });
+    oxSel.addEventListener('change',e=>{ S.filtroOxpay=e.target.value; save({filtros:true}); renderFech({searchOnly:true}); });
   }
   // filtro de status (Pagos / Pendentes)
   const stSel=$('#fltStatus');
   if(stSel){
     stSel.value=S.filtroStatus||'';
-    stSel.addEventListener('change',e=>{ S.filtroStatus=e.target.value; save(); renderFech(); });
+    stSel.addEventListener('change',e=>{ S.filtroStatus=e.target.value; save({filtros:true}); renderFech({searchOnly:true}); });
   }
+  [['fltCadastro','filtroCadastro'],['fltCliente','filtroCliente']].forEach(([id,key])=>{
+    $('#'+id).addEventListener('change',e=>{S[key]=e.target.value;save({filtros:true});renderFech({searchOnly:true});});
+  });
+  $('#btnLimparFiltrosFech').addEventListener('click',limparFiltrosFech);
   $('#searchFech').addEventListener('input',buscaComEspera(()=>renderFech({searchOnly:true})));
   $('#btnRecalc').addEventListener('click',()=>{ renderFech(); toast('Recalculado','ok'); });
   $('#btnExportFech').addEventListener('click',exportFech);
@@ -3415,7 +3458,7 @@ window.__pll = { closeModal };
 
 document.addEventListener('DOMContentLoaded',()=>{
   try{
-    bind(); showPage('fechamentos'); renderUltImport(); renderStorageInfo();
+    migrarEstado(); bind(); showPage('fechamentos'); renderUltImport(); renderStorageInfo();
     if(S.config.extAutoSync && S.config.gsheetUrl){ syncExtravios(true); }
   }
   catch(err){ console.error(err); toast('Erro ao iniciar: '+err.message,'err'); }
