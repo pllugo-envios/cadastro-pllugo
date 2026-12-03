@@ -1365,6 +1365,15 @@ function limparFiltrosFech(){
   S.filtroOxpay=''; S.filtroStatus=''; S.filtroOrigem=''; S.filtroCadastro=''; S.filtroCliente='';
   $('#searchFech').value=''; save({filtros:true}); renderFech({searchOnly:true});
 }
+function qtdEntregasCliente(d,cliente=S.filtroCliente){
+  if(cliente==='ANJUN') return d.anjun||0;
+  if(cliente==='iMile') return d.imile||0;
+  if(cliente==='J&T') return d.jt||0;
+  return (d.jt||0)+(d.imile||0)+(d.anjun||0);
+}
+function extraviosCliente(d,cliente=S.filtroCliente){
+  return cliente?d.extravios.filter(x=>x.empresa===cliente):d.extravios;
+}
 function renderFech(opcoes={}){
   sincronizaFiltrosFech();
   const reutilizar=opcoes.searchOnly && fechSearchCache && fechSearchCache.periodo===(S.periodoSel||'');
@@ -1374,29 +1383,31 @@ function renderFech(opcoes={}){
   const origensPresentes = new Set(data.map(d=>d.origem).filter(Boolean));
   if(S.filtroOrigem && !origensPresentes.has(S.filtroOrigem)) S.filtroOrigem='';
   const view=filtrarFechamentos(data);
+  const cliente=S.filtroCliente;
   $('#fechFilterInfo').textContent=`Exibindo ${view.length} de ${data.length} motorista(s) no período. Inclui quem tem somente extravios.`
-    +(S.filtroCliente?' O cliente seleciona motoristas com entregas ou extravios desse cliente; cada cartão mantém os valores de todos os clientes.':'');
+    +(cliente?` Entregas e extravios destacados: somente ${cliente}. Valores financeiros, faturas e exportação mantêm o fechamento completo de cada motorista, com todos os clientes.`:'');
 
   // KPIs
   const totMot = view.length;
-  const totJT = view.reduce((s,d)=>s+d.jt,0);
-  const totIM = view.reduce((s,d)=>s+d.imile,0);
-  const totAN = view.reduce((s,d)=>s+(d.anjun||0),0);
+  const totJT = !cliente||cliente==='J&T'?view.reduce((s,d)=>s+d.jt,0):0;
+  const totIM = !cliente||cliente==='iMile'?view.reduce((s,d)=>s+d.imile,0):0;
+  const totAN = !cliente||cliente==='ANJUN'?view.reduce((s,d)=>s+(d.anjun||0),0):0;
   const totEnt = totJT + totIM + totAN;
   const totPag = view.reduce((s,d)=>s+d.liquido,0);
-  const totExt = view.reduce((s,d)=>s+d.extravioValorCalc,0);
+  const extravios=view.flatMap(d=>extraviosCliente(d,cliente));
+  const totExt = extravios.reduce((s,x)=>s+x.valor,0);
   $('#fechKpis').innerHTML = [
     kpi('Motoristas','👥',totMot, (view.filter(d=>!d.cadastrado).length)+' sem cadastro', 'var(--brand)','var(--brand-soft)'),
-    kpi('Entregas','📦',totEnt.toLocaleString('pt-BR'),`J&amp;T ${totJT.toLocaleString('pt-BR')} · iMile ${totIM.toLocaleString('pt-BR')} · ANJUN ${totAN.toLocaleString('pt-BR')}`,'var(--blue)','var(--blue-soft)'),
-    kpi('Total a pagar','💸',fmtBRL(totPag),'líquido após descontos','var(--green)','var(--green-soft)','sm'),
-    kpi('Extravios','⚠️',fmtBRL(totExt), view.reduce((s,d)=>s+d.extravios.length,0)+' pedidos','var(--red)','var(--red-soft)','sm')
+    kpi(cliente?'Entregas · '+esc(cliente):'Entregas','📦',totEnt.toLocaleString('pt-BR'),cliente?'Somente '+esc(cliente):`J&amp;T ${totJT.toLocaleString('pt-BR')} · iMile ${totIM.toLocaleString('pt-BR')} · ANJUN ${totAN.toLocaleString('pt-BR')}`,'var(--blue)','var(--blue-soft)'),
+    kpi(cliente?'Líquido dos motoristas':'Total a pagar','💸',fmtBRL(totPag),cliente?'Fechamentos completos · todos os clientes':'líquido após descontos','var(--green)','var(--green-soft)','sm'),
+    kpi(cliente?'Extravios · '+esc(cliente):'Extravios','⚠️',fmtBRL(totExt),extravios.length+' pedidos','var(--red)','var(--red-soft)','sm')
   ].join('');
 
   // resumo por região (motoristas e entregas por origem) — clicável para filtrar
   const regBox = $('#fechRegioes');
   if(data.length){
     const agg = {};
-    data.forEach(d=>{ if(d.origem){ (agg[d.origem]=agg[d.origem]||{mot:0,ent:0}); agg[d.origem].mot++; agg[d.origem].ent += d.jt+d.imile+(d.anjun||0); } });
+    data.filter(d=>!cliente||(d.clientes||[]).includes(cliente)).forEach(d=>{ if(d.origem){ (agg[d.origem]=agg[d.origem]||{mot:0,ent:0}); agg[d.origem].mot++; agg[d.origem].ent += qtdEntregasCliente(d,cliente); } });
     const ordered = REGIOES.concat('Outros').filter(r=>agg[r]);
     if(ordered.length){
       const chips = ordered.map(r=>{
@@ -1405,7 +1416,7 @@ function renderFech(opcoes={}){
       }).join('');
       const limpar = S.filtroOrigem ? `<button class="badge neutral reg-filtro" data-origem="" style="font-size:13px;cursor:pointer">✕ limpar filtro</button>` : '';
       regBox.innerHTML = `<div class="panel" style="padding:14px 16px">
-        <div style="font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--text-faint);text-transform:uppercase;margin-bottom:10px">Motoristas por origem no período (clique para filtrar)</div>
+        <div style="font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--text-faint);text-transform:uppercase;margin-bottom:10px">Motoristas por origem no período${cliente?' · entregas '+esc(cliente):''} (clique para filtrar)</div>
         <div class="chips">${chips} ${limpar}</div>
       </div>`;
       $$('.reg-filtro',regBox).forEach(b=> b.addEventListener('click',()=>{
@@ -1467,6 +1478,8 @@ function extraviosHTML(d){
 }
 function driverCard(d){
   const statusCls = d.status==='pago'?'card-pago':(d.status==='pendente'?'card-pendente':'');
+  const cliente=S.filtroCliente;
+  const rotuloLiquido=cliente?'Líquido completo (todos os clientes)':'Líquido a receber';
   const card = el(`<div class="panel ${statusCls}" data-card style="margin-bottom:16px"></div>`);
   const phoneOk = waNumber(d.telefone);
   const dayRows = Object.keys(d.dias).sort((a,b)=>dateKey(a).localeCompare(dateKey(b))).map(dia=>{
@@ -1489,18 +1502,20 @@ function driverCard(d){
           <button class="btn ghost sm" data-act="editphone" style="min-height:26px;padding:0 9px">editar</button></div>
       </div>
       <div class="chips">
-        <span class="badge blue">J&T: ${d.jt}</span>
-        <span class="badge neutral">iMile: ${d.imile}</span><span class="badge neutral">ANJUN: ${d.anjun||0}</span>
-        <span class="badge green">${d.jt+d.imile+(d.anjun||0)} entregas</span>
-        ${d.especialQtd?`<span class="badge especial" title="Entregas com adicional de domingo/feriado (carregadas e entregues no mesmo dia)">★ ${d.especialQtd} c/ adicional · ${fmtBRL(d.especialValor)}</span>`:''}
+        ${!cliente||cliente==='J&T'?`<span class="badge blue">J&T: ${d.jt}</span>`:''}
+        ${!cliente||cliente==='iMile'?`<span class="badge neutral">iMile: ${d.imile}</span>`:''}
+        ${!cliente||cliente==='ANJUN'?`<span class="badge neutral">ANJUN: ${d.anjun||0}</span>`:''}
+        <span class="badge green">${qtdEntregasCliente(d,cliente)} entregas${cliente?' '+esc(cliente):''}</span>
+        ${d.especialQtd?`<span class="badge especial" title="Entregas com adicional de domingo/feriado (carregadas e entregues no mesmo dia)">★ ${d.especialQtd} c/ adicional${cliente?' (todos)':''} · ${fmtBRL(d.especialValor)}</span>`:''}
         ${origemBadge(d)}
-        ${d.extravios.length?`<span class="badge red">⚠️ ${d.extravios.length} extravio(s)</span>`:''}
+        ${d.extravios.length?`<span class="badge red">⚠️ ${d.extravios.length} extravio(s)${cliente?' (todos)':''}</span>`:''}
       </div>
     </div>
     ${d.origem? `<div style="font-size:12px;color:var(--text-faint);margin:-4px 0 10px">Atuação por entregas: ${regiaoBreakdown(d.regioes)}</div>`:''}
+    ${cliente?'<p class="panel-note" style="margin-bottom:10px">O financeiro, os ajustes e o detalhamento abaixo incluem todos os clientes deste motorista.</p>':''}
 
     <div class="pay-grid">
-      <div class="pay-cell calc-cell"><label>Valor bruto (entregas)</label><div class="val" title="${d.jt+d.imile+(d.anjun||0)} entregas — calculado automaticamente">${fmtBRL(d.bruto)}</div></div>
+      <div class="pay-cell calc-cell"><label>${cliente?'Valor bruto (todos os clientes)':'Valor bruto (entregas)'}</label><div class="val" title="${d.jt+d.imile+(d.anjun||0)} entregas — calculado automaticamente">${fmtBRL(d.bruto)}</div></div>
       ${d.bonus?`<div class="pay-cell bonus-cell"><label>Bônus (+)</label><div class="val">+${fmtBRL(d.bonus)}</div></div>`:''}
       <div class="pay-cell"><label>Adicional de rota (+)</label><input data-f="adicional" inputmode="decimal" value="${d.adicional.toFixed(2).replace('.',',')}"></div>
       ${S.config.descAuto
@@ -1508,13 +1523,13 @@ function driverCard(d){
         : `<div class="pay-cell"><label>Extravios (−)</label><input data-f="extravio" inputmode="decimal" value="${d.extravio.toFixed(2).replace('.',',')}"></div>`}
       <div class="pay-cell"><label>Vales (−)</label><input data-f="vales" inputmode="decimal" value="${d.vales.toFixed(2).replace('.',',')}"></div>
       <div class="pay-cell"><label>Outros descontos (−)</label><input data-f="outros" inputmode="decimal" value="${d.outros.toFixed(2).replace('.',',')}"></div>
-      <div class="pay-cell liquido${neg?' neg':''}" data-liquido-cell><label>Líquido a receber${neg?' <span style="color:var(--red)">(negativo)</span>':''}</label><div class="val" data-liquido>${fmtBRL(d.liquido)}</div></div>
+      <div class="pay-cell liquido${neg?' neg':''}" data-liquido-cell><label>${rotuloLiquido}${neg?' <span style="color:var(--red)">(negativo)</span>':''}</label><div class="val" data-liquido>${fmtBRL(d.liquido)}</div></div>
     </div>
 
     ${extraviosHTML(d)}
 
     <details class="daybox">
-      <summary><span>📅 Entregas por dia</span><span class="badge neutral">${Object.keys(d.dias).length} dia(s)</span></summary>
+      <summary><span>📅 Entregas por dia${cliente?' · todos os clientes':''}</span><span class="badge neutral">${Object.keys(d.dias).length} dia(s)</span></summary>
       <div class="table-wrap" style="border:none;border-radius:0;max-height:280px">
         <table><thead><tr><th>Data</th><th>J&T</th><th>iMile</th><th>ANJUN</th><th>Total</th><th>Cidade</th><th>Tarifa</th><th style="text-align:right">Valor</th></tr></thead>
         <tbody>${dayRows}</tbody></table>
@@ -1546,7 +1561,7 @@ function driverCard(d){
     if(cell){
       cell.classList.toggle('neg', liq<0);
       const lbl=$('label',cell);
-      if(lbl) lbl.innerHTML = 'Líquido a receber'+(liq<0?' <span style="color:var(--red)">(negativo)</span>':'');
+      if(lbl) lbl.innerHTML = rotuloLiquido+(liq<0?' <span style="color:var(--red)">(negativo)</span>':'');
     }
     // salva apenas os ajustes manuais — NUNCA o bruto (que sempre vem do cálculo)
     const ov={};
