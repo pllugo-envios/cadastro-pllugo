@@ -1408,7 +1408,7 @@ function renderFech(opcoes={}){
   const view=filtrarFechamentos(data);
   const cliente=S.filtroCliente;
   $('#fechFilterInfo').textContent=`Exibindo ${view.length} de ${data.length} motorista(s) no período. Inclui quem tem somente extravios.`
-    +(cliente?` Visão exclusiva de ${cliente}: entregas, valores e extravios deste cliente. Ajustes gerais ficam no fechamento completo, sem rateio. Limpe os filtros antes de gerar a fatura.`:'');
+    +(cliente?` Visão exclusiva de ${cliente}: entregas, valores e extravios deste cliente. Ajustes gerais ficam no fechamento completo, sem rateio. Remova o filtro de cliente antes de gerar a fatura.`:'');
 
   // KPIs
   const totMot = view.length;
@@ -1536,7 +1536,7 @@ function driverCard(d){
       </div>
     </div>
     ${d.origem? `<div style="font-size:12px;color:var(--text-faint);margin:-4px 0 10px">Atuação por entregas: ${regiaoBreakdown(d.regioes)}</div>`:''}
-    ${cliente?'<p class="panel-note" style="margin-bottom:10px">Visão exclusiva do cliente selecionado. Ajustes gerais e status de pagamento são gerenciados no fechamento completo, sem filtros.</p>':''}
+    ${cliente?'<p class="panel-note" style="margin-bottom:10px">Visão exclusiva do cliente selecionado. Ajustes gerais e status de pagamento são gerenciados no fechamento completo, sem filtro de cliente.</p>':''}
 
     <div class="pay-grid">
       <div class="pay-cell calc-cell"><label>${cliente?'Valor bruto · '+esc(cliente):'Valor bruto (entregas)'}</label><div class="val" title="${d.jt+d.imile+(d.anjun||0)} entregas — calculado automaticamente">${fmtBRL(d.bruto)}</div></div>
@@ -1830,7 +1830,7 @@ function downloadFatura(d, rec){
   if(exigirFechamentoCompleto(d)) return;
   const completo=rec?d:computeFechamentos().find(x=>x.key===d.key);
   if(!completo){toast('Não encontrei o fechamento completo neste período. Atualize a tela.','err');return;}
-  modal(`<h3>Conferir fatura completa</h3><p class="mh">Os filtros estão limpos. A fatura de <b>${esc(completo.nome)}</b> deve incluir <b>100% das entregas e extravios de todos os clientes</b> no período.</p><p class="mh">${qtdEntregasCliente(completo,'')} entrega(s) · ${completo.extravios.length} extravio(s) · líquido ${fmtBRL(completo.liquido)}, incluindo os ajustes gerais.</p><div class="modal-actions"><button class="btn ghost" id="cancelarFaturaCompleta">Cancelar</button><button class="btn primary" id="gerarFaturaCompleta">Gerar fatura completa</button></div>`);
+  modal(`<h3>Conferir fatura completa</h3><p class="mh">A fatura de <b>${esc(completo.nome)}</b> deve incluir <b>100% das entregas e extravios de todos os clientes</b> no período. Os filtros de motoristas podem permanecer ativos.</p><p class="mh">${qtdEntregasCliente(completo,'')} entrega(s) · ${completo.extravios.length} extravio(s) · líquido ${fmtBRL(completo.liquido)}, incluindo os ajustes gerais.</p><div class="modal-actions"><button class="btn ghost" id="cancelarFaturaCompleta">Cancelar</button><button class="btn primary" id="gerarFaturaCompleta">Gerar fatura completa</button></div>`);
   $('#cancelarFaturaCompleta').onclick=closeModal;
   $('#gerarFaturaCompleta').onclick=()=>{
     if(exigirFechamentoCompleto(completo)) return;
@@ -1851,13 +1851,14 @@ function baixarFaturaCompleta(d, rec){
 }
 function gerarFatura(d){ downloadFatura(d); }
 function filtrosRestritivosAtivos(){
-  return !!(S.filtroCliente||S.filtroCadastro||S.filtroOxpay||S.filtroStatus||S.filtroOrigem||$('#searchFech').value.trim());
+  // Somente o cliente recorta entregas e valores; os demais filtros selecionam motoristas.
+  return !!S.filtroCliente;
 }
 function exigirFechamentoCompleto(d){
   if(!filtrosRestritivosAtivos() && !d?.clienteFiltro) return false;
-  modal(`<h3>Limpe os filtros antes de enviar</h3><p class="mh">A fatura, o resumo e o pagamento devem considerar <b>100% das entregas e extravios de todos os clientes</b> deste motorista no período, incluindo os ajustes gerais.</p><p class="mh">Limpe os filtros e revise o fechamento completo antes de gerar, enviar ou salvar. O período selecionado será mantido.</p><div class="modal-actions"><button class="btn ghost" id="cancelarEnvioFiltrado">Cancelar</button><button class="btn primary" id="limparParaFatura">Limpar filtros e revisar</button></div>`);
+  modal(`<h3>Remova o filtro de cliente antes de enviar</h3><p class="mh">A fatura, o resumo e o pagamento devem considerar <b>100% das entregas e extravios de todos os clientes</b> deste motorista no período, incluindo os ajustes gerais.</p><p class="mh">Remova o filtro de cliente e revise o fechamento completo antes de gerar, enviar ou salvar. O período e os demais filtros de motoristas serão mantidos.</p><div class="modal-actions"><button class="btn ghost" id="cancelarEnvioFiltrado">Cancelar</button><button class="btn primary" id="limparParaFatura">Remover filtro de cliente e revisar</button></div>`);
   $('#cancelarEnvioFiltrado').onclick=closeModal;
-  $('#limparParaFatura').onclick=()=>{limparFiltrosFech();closeModal();toast('Filtros limpos. Revise o fechamento completo e clique novamente para gerar ou enviar.','ok');};
+  $('#limparParaFatura').onclick=()=>{S.filtroCliente='';save({filtros:true});renderFech({searchOnly:true});closeModal();toast('Filtro de cliente removido. Revise o fechamento completo e clique novamente para gerar ou enviar.','ok');};
   return true;
 }
 
